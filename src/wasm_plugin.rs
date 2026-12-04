@@ -14,6 +14,7 @@ use dprint_core::plugins::PluginResolveConfigurationResult;
 use dprint_core::plugins::SyncFormatRequest;
 use dprint_core::plugins::SyncHostFormatRequest;
 use dprint_core::plugins::SyncPluginHandler;
+use dprint_core::plugins::decode_file_bytes;
 
 struct KdlPluginHandler;
 
@@ -69,9 +70,9 @@ impl SyncPluginHandler<Configuration> for KdlPluginHandler {
       return Ok(None); // range formatting not implemented
     }
 
-    let file_text = String::from_utf8(request.file_bytes)?;
+    let (file_text, encoding) = decode_file_bytes(request.file_bytes)?;
     let result = super::format_text(request.file_path, &file_text, request.config).map_err(FormatError::new)?;
-    Ok(result.map(|file_text| file_text.into_bytes()))
+    Ok(result.map(|file_text| encoding.encode(file_text)))
   }
 }
 
