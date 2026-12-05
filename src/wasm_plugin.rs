@@ -6,7 +6,6 @@ use dprint_core::configuration::GlobalConfiguration;
 use dprint_core::generate_plugin_code;
 use dprint_core::plugins::CheckConfigUpdatesMessage;
 use dprint_core::plugins::ConfigChange;
-use dprint_core::plugins::FileEncoding;
 use dprint_core::plugins::FileMatchingInfo;
 use dprint_core::plugins::FormatError;
 use dprint_core::plugins::FormatResult;
@@ -15,7 +14,7 @@ use dprint_core::plugins::PluginResolveConfigurationResult;
 use dprint_core::plugins::SyncFormatRequest;
 use dprint_core::plugins::SyncHostFormatRequest;
 use dprint_core::plugins::SyncPluginHandler;
-use dprint_core::plugins::decode_file_bytes;
+use dprint_core::plugins::format_file_bytes_as_text;
 
 struct KdlPluginHandler;
 
@@ -71,13 +70,9 @@ impl SyncPluginHandler<Configuration> for KdlPluginHandler {
       return Ok(None); // range formatting not implemented
     }
 
-    let (file_text, encoding) = decode_file_bytes(request.file_bytes)?;
-    let result = super::format_text(request.file_path, &file_text, request.config).map_err(FormatError::new)?;
-    if encoding == FileEncoding::Utf8Bom {
-      // the file changes even when the text is already formatted, since the mark is removed
-      return Ok(Some(FileEncoding::Utf8.encode(result.unwrap_or(file_text))));
-    }
-    Ok(result.map(|file_text| encoding.encode(file_text)))
+    format_file_bytes_as_text(request.file_bytes, None, |text, _| {
+      super::format_text(request.file_path, &text, request.config).map_err(FormatError::new)
+    })
   }
 }
 
