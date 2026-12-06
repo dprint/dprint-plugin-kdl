@@ -41,6 +41,42 @@
           "}"
         ]
       }
+    },
+    "indentWidth": {
+      "description": "The number of spaces for an indent when not using tabs. KDL v1 files are always indented with four spaces.",
+      "default": 4,
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 255
+    },
+    "useTabs": {
+      "description": "Whether to indent with tabs instead of spaces. KDL v1 files are always indented with spaces.",
+      "default": false,
+      "type": "boolean",
+      "x-example": {
+        "input": [
+          "package name=my-app {",
+          "  dependencies {",
+          "    serde \"1.0\"",
+          "  }",
+          "}"
+        ]
+      }
+    },
+    "newLineKind": {
+      "description": "The kind of newline to use.",
+      "type": "string",
+      "default": "lf",
+      "oneOf": [{
+        "const": "auto",
+        "description": "For each file, uses the newline kind found at the end of the last line."
+      }, {
+        "const": "crlf",
+        "description": "Uses carriage return, line feed."
+      }, {
+        "const": "lf",
+        "description": "Uses line feed."
+      }]
     }
   }
 }
