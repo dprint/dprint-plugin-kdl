@@ -32,6 +32,8 @@ If you only format KDL v1 documents, you can use the "kdlVersion" option:
 
 The `indentWidth` (default `4`), `useTabs` and `newLineKind` options fall back to the global ones. KDL v1 files are always indented with four spaces, since kdl-rs only supports other indentation for KDL v2.
 
+For an overview of the config, see https://dprint.dev/plugins/kdl/config/
+
 ### Mixed v1 and v2 Files
 
 Some famous applications still use KDL v1 for now:
