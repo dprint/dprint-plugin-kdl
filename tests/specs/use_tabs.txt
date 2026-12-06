@@ -1,0 +1,14 @@
+~~ useTabs: true ~~
+== indents with tabs ==
+parent {
+child {
+grandchild 1
+}
+}
+
+[expect]
+parent {
+	child {
+		grandchild 1
+	}
+}

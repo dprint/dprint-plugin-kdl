@@ -26,13 +26,36 @@ use dprint_core::configuration::*;
 /// ```
 pub fn resolve_config(
   config: ConfigKeyMap,
-  _global_config: &GlobalConfiguration,
+  global_config: &GlobalConfiguration,
 ) -> ResolveConfigurationResult<Configuration> {
   let mut diagnostics = Vec::new();
   let mut config = config;
 
   let resolved_config = Configuration {
     kdl_version: get_value(&mut config, "kdlVersion", KdlVersion::default(), &mut diagnostics),
+    // default to kdl-rs' four spaces rather than dprint's recommended indent width
+    indent_width: get_value(
+      &mut config,
+      "indentWidth",
+      global_config.indent_width.unwrap_or(4),
+      &mut diagnostics,
+    ),
+    use_tabs: get_value(
+      &mut config,
+      "useTabs",
+      global_config
+        .use_tabs
+        .unwrap_or(RECOMMENDED_GLOBAL_CONFIGURATION.use_tabs),
+      &mut diagnostics,
+    ),
+    new_line_kind: get_value(
+      &mut config,
+      "newLineKind",
+      global_config
+        .new_line_kind
+        .unwrap_or(RECOMMENDED_GLOBAL_CONFIGURATION.new_line_kind),
+      &mut diagnostics,
+    ),
   };
 
   diagnostics.extend(get_unknown_property_diagnostics(config));

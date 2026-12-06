@@ -1,0 +1,26 @@
+~~ indentWidth: 2 ~~
+== uses the indent width ==
+parent {
+child {
+grandchild 1
+}
+}
+
+[expect]
+parent {
+  child {
+    grandchild 1
+  }
+}
+
+== ignores the indent width in v1 ==
+/- kdl-version 1
+parent {
+child 1
+}
+
+[expect]
+/- kdl-version 1
+parent {
+    child 1
+}
