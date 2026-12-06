@@ -45,12 +45,14 @@ pub fn format_text(_file_path: &Path, input_text: &str, config: &Configuration) 
       doc.to_string()
     }
   };
-  let formatted = if new_line == "\n" {
-    formatted
+  // compare before converting the newlines so that unchanged text isn't copied
+  Ok(if input_text.split(new_line).eq(formatted.split('\n')) {
+    None
+  } else if new_line == "\n" {
+    Some(formatted)
   } else {
-    formatted.replace('\n', new_line)
-  };
-  Ok(if formatted == input_text { None } else { Some(formatted) })
+    Some(formatted.replace('\n', new_line))
+  })
 }
 
 fn build_indent(config: &Configuration) -> Cow<'static, str> {
