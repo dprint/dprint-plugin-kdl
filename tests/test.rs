@@ -75,6 +75,7 @@ fn should_fail_on_v1_syntax_when_formatting_as_v2() {
   assert!(format_text(&file_path, "simplified_ui true\n", &default_config()).is_err());
   let v1_config = Configuration {
     kdl_version: KdlVersion::V1,
+    ..default_config()
   };
   assert!(format_text(&file_path, "simplified_ui true\n", &v1_config).is_ok());
 }
@@ -91,6 +92,61 @@ fn should_fail_on_unsupported_version_marker() {
     err.to_string(),
     "Unsupported KDL version '3' in version marker. Supported versions are '1' and '2'."
   );
+}
+
+#[test]
+fn should_use_global_config() {
+  let global_config = GlobalConfiguration {
+    indent_width: Some(2),
+    use_tabs: Some(true),
+    new_line_kind: Some(NewLineKind::CarriageReturnLineFeed),
+    ..Default::default()
+  };
+  let config = resolve_config(ConfigKeyMap::new(), &global_config).config;
+  assert_eq!(config.indent_width, 2);
+  assert!(config.use_tabs);
+  assert_eq!(config.new_line_kind, NewLineKind::CarriageReturnLineFeed);
+}
+
+#[test]
+fn should_apply_new_line_kind() {
+  let file_path = PathBuf::from("./file.kdl");
+  for kdl_version in [KdlVersion::V1, KdlVersion::V2] {
+    let lf_config = Configuration {
+      kdl_version,
+      new_line_kind: NewLineKind::LineFeed,
+      ..default_config()
+    };
+    let crlf_config = Configuration {
+      new_line_kind: NewLineKind::CarriageReturnLineFeed,
+      ..lf_config.clone()
+    };
+    let auto_config = Configuration {
+      new_line_kind: NewLineKind::Auto,
+      ..lf_config.clone()
+    };
+
+    let lf_text = "parent {\n    child 1\n}\n";
+    let crlf_text = "parent {\r\n    child 1\r\n}\r\n";
+    let unformatted_crlf_text = "parent {\r\nchild   1\r\n}\r\n";
+
+    assert_eq!(
+      format_text(&file_path, crlf_text, &lf_config).unwrap().as_deref(),
+      Some(lf_text)
+    );
+    assert_eq!(
+      format_text(&file_path, lf_text, &crlf_config).unwrap().as_deref(),
+      Some(crlf_text)
+    );
+    assert_eq!(format_text(&file_path, crlf_text, &crlf_config).unwrap(), None);
+    assert_eq!(format_text(&file_path, crlf_text, &auto_config).unwrap(), None);
+    assert_eq!(
+      format_text(&file_path, unformatted_crlf_text, &auto_config)
+        .unwrap()
+        .as_deref(),
+      Some(crlf_text)
+    );
+  }
 }
 
 fn default_config() -> Configuration {

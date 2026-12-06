@@ -1,3 +1,4 @@
+use dprint_core::configuration::NewLineKind;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -5,6 +6,9 @@ use serde::Serialize;
 #[serde(rename_all = "camelCase")]
 pub struct Configuration {
   pub kdl_version: KdlVersion,
+  pub indent_width: u8,
+  pub use_tabs: bool,
+  pub new_line_kind: NewLineKind,
 }
 
 // Why no `auto` version or fallback parsing?
