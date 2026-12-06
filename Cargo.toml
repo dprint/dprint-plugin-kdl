@@ -25,7 +25,7 @@ panic = "abort"
 wasm = ["serde_json", "dprint-core/wasm"]
 
 [dependencies]
-dprint-core = { version = "0.80.7", default-features = false }
+dprint-core = { version = "0.80.8", default-features = false }
 kdl = "6.7.1"
 # Although kdl 6.x provides an optional "v1" feature, it converts the AST into v2 representation
 # (e.g. autoformatting outputs #true instead of true, and strips quotes from strings).
@@ -37,5 +37,5 @@ serde_json = { version = "1.0.154", optional = true }
 thiserror = "2"
 
 [dev-dependencies]
-dprint-development = "0.12.1"
+dprint-development = "0.12.2"
 serde_json = "1.0.154"
