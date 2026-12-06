@@ -23,9 +23,9 @@ pub enum FormatError {
 
 pub fn format_text(_file_path: &Path, input_text: &str, config: &Configuration) -> Result<Option<String>, FormatError> {
   let kdl_version = detect_version_marker(input_text)?.unwrap_or(config.kdl_version);
+  let new_line = resolve_new_line_kind(input_text, config.new_line_kind);
   // kdl-rs writes its own newlines as line feeds, so give it line feeds only
   // and apply the newline kind afterwards
-  let new_line = resolve_new_line_kind(input_text, config.new_line_kind);
   let text = if input_text.contains('\r') {
     Cow::Owned(input_text.replace("\r\n", "\n"))
   } else {
