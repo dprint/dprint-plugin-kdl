@@ -14,7 +14,6 @@
     ],
     "configExcludes": []
   },
-  "x-overview": "Formats [KDL](https://kdl.dev) documents.\n\nFormats .kdl files.\n\n## Install and Setup\n\nIn your project's directory with a dprint.json file, run:\n\n```shellsession\ndprint add kdl\n```\n\nThis will update your config file to have an entry for the plugin. Then optionally specify a `\"kdl\"` property to add configuration:\n\n```jsonc\n{\n  \"kdl\": {\n    // kdl config goes here\n  },\n  \"plugins\": [\n    \"npm:@dprint/kdl@x.x.x\"\n  ]\n}\n```\n",
   "x-playground": {
     "input": [
       "// settings for a small web service",
