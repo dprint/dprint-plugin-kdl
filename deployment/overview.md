@@ -2,7 +2,7 @@ Formats [KDL](https://kdl.dev) documents.
 
 Formats .kdl files.
 
-## Install and Setup
+## Install and setup
 
 In your project's directory with a dprint.json file, run:
 
