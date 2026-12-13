@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::fmt::Write;
 use std::path::Path;
 
 use dprint_core::configuration::resolve_new_line_kind;
@@ -13,12 +14,14 @@ pub enum FormatError {
   /// The version marker at the top of the file is for a version that isn't supported.
   #[error("Unsupported KDL version '{0}' in version marker. Supported versions are '1' and '2'.")]
   UnsupportedVersionMarker(String),
+  // the parse errors aren't sources, since dprint adds the message of each source
+  // to the error's own, which already describes them
   /// The text could not be parsed as KDL v2.
-  #[error(transparent)]
-  Kdl(#[from] kdl::KdlError),
+  #[error("{}", describe_kdl_error(.0))]
+  Kdl(kdl::KdlError),
   /// The text could not be parsed as KDL v1.
-  #[error(transparent)]
-  KdlV1(#[from] kdl_v1::KdlError),
+  #[error("{}", describe_kdl_v1_error(.0))]
+  KdlV1(kdl_v1::KdlError),
 }
 
 pub fn format_text(_file_path: &Path, input_text: &str, config: &Configuration) -> Result<Option<String>, FormatError> {
@@ -34,12 +37,12 @@ pub fn format_text(_file_path: &Path, input_text: &str, config: &Configuration) 
   let formatted = match kdl_version {
     KdlVersion::V1 => {
       // kdl-rs 4.x always indents with four spaces
-      let mut doc = text.parse::<kdl_v1::KdlDocument>()?;
+      let mut doc = text.parse::<kdl_v1::KdlDocument>().map_err(FormatError::KdlV1)?;
       doc.fmt();
       doc.to_string()
     }
     KdlVersion::V2 => {
-      let mut doc = text.parse::<kdl::KdlDocument>()?;
+      let mut doc = text.parse::<kdl::KdlDocument>().map_err(FormatError::Kdl)?;
       let indent = build_indent(config);
       doc.autoformat_config(&FormatConfig::builder().indent(&indent).build());
       doc.to_string()
@@ -117,6 +120,72 @@ fn detect_version_marker(text: &str) -> Result<Option<KdlVersion>, FormatError> 
     "2" => Ok(Some(KdlVersion::V2)),
     version => Err(FormatError::UnsupportedVersionMarker(version.to_string())),
   }
+}
+
+/// Describes each problem kdl-rs found and where, since the error's own message
+/// is only "Failed to parse KDL document".
+fn describe_kdl_error(err: &kdl::KdlError) -> String {
+  let mut message = String::from("Failed to parse the file as KDL v2.");
+  for diagnostic in &err.diagnostics {
+    // the same message as the diagnostic's `Display`
+    let problem = diagnostic.message.as_deref().unwrap_or("Unexpected error");
+    write_problem(
+      &mut message,
+      &err.input,
+      diagnostic.span.offset(),
+      &problem,
+      diagnostic.label.as_deref(),
+      diagnostic.help.as_deref(),
+    );
+  }
+  message
+}
+
+/// Describes the problem kdl-rs 4.x found and where, since the error's own
+/// message doesn't say where it is.
+fn describe_kdl_v1_error(err: &kdl_v1::KdlError) -> String {
+  let mut message = String::from("Failed to parse the file as KDL v1.");
+  write_problem(
+    &mut message,
+    &err.input,
+    err.span.offset(),
+    &err.kind,
+    err.label,
+    err.help,
+  );
+  message
+}
+
+/// Writes a line with the problem, then where it is in the text and how to fix it.
+fn write_problem(
+  message: &mut String,
+  text: &str,
+  offset: usize,
+  problem: &dyn std::fmt::Display,
+  label: Option<&str>,
+  help: Option<&str>,
+) {
+  let (line, column) = line_and_column(text, offset);
+  write!(message, "\n{problem}\n  at line {line}, column {column}").unwrap();
+  if let Some(label) = label {
+    write!(message, ": {label}").unwrap();
+  }
+  if let Some(help) = help {
+    write!(message, "\n  help: {help}").unwrap();
+  }
+}
+
+/// Gets the one-based line and column of a byte offset in the text.
+fn line_and_column(text: &str, offset: usize) -> (usize, usize) {
+  let mut offset = offset.min(text.len());
+  while !text.is_char_boundary(offset) {
+    offset -= 1;
+  }
+  let text_before = &text[..offset];
+  let line_start = text_before.rfind('\n').map(|index| index + 1).unwrap_or(0);
+  let line = text_before.matches('\n').count() + 1;
+  let column = text_before[line_start..].chars().count() + 1;
+  (line, column)
 }
 
 #[cfg(test)]

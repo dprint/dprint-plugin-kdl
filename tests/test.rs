@@ -96,6 +96,63 @@ fn should_read_a_version_marker_after_a_byte_order_mark_when_formatting_again() 
 }
 
 #[test]
+fn should_describe_parse_errors() {
+  let file_path = PathBuf::from("./file.kdl");
+  let err = format_text(&file_path, "a {\n  b 1\n  c \"x\n}\n", &default_config()).unwrap_err();
+  assert_eq!(
+    err.to_string(),
+    concat!(
+      "Failed to parse the file as KDL v2.\n",
+      "Unexpected newline in single-line quoted string\n",
+      "  at line 3, column 5: not quoted string\n",
+      "  help: You can make a string multi-line by wrapping it in '\"\"\"', with a newline immediately after the opening quotes."
+    )
+  );
+  // dprint adds the message of each source to the error's own
+  assert!(std::error::Error::source(&err).is_none());
+
+  // the column counts characters, and the lines of a CRLF file are the same
+  let err = format_text(&file_path, "a \"é\" 1.\r\n", &default_config()).unwrap_err();
+  assert_eq!(
+    err.to_string(),
+    concat!(
+      "Failed to parse the file as KDL v2.\n",
+      "Non-digit character found after the '.' of a float\n",
+      "  at line 1, column 7: not float"
+    )
+  );
+
+  // each problem is described
+  let err = format_text(&file_path, "a {\n", &default_config()).unwrap_err();
+  assert_eq!(
+    err.to_string(),
+    concat!(
+      "Failed to parse the file as KDL v2.\n",
+      "No closing '}' for child block\n",
+      "  at line 1, column 3: not closed\n",
+      "Closing '}' was not found after nodes\n",
+      "  at line 1, column 4: not closed"
+    )
+  );
+
+  let v1_config = Configuration {
+    kdl_version: KdlVersion::V1,
+    ..default_config()
+  };
+  let err = format_text(&file_path, "a\nnode b=c\n", &v1_config).unwrap_err();
+  assert_eq!(
+    err.to_string(),
+    concat!(
+      "Failed to parse the file as KDL v1.\n",
+      "Expected property value.\n",
+      "  at line 2, column 8: invalid value\n",
+      "  help: Please refer to https://github.com/kdl-org/kdl/blob/main/SPEC.md#value for valid KDL value syntaxes."
+    )
+  );
+  assert!(std::error::Error::source(&err).is_none());
+}
+
+#[test]
 fn should_fail_on_unsupported_version_marker() {
   let err = format_text(
     &PathBuf::from("./file.kdl"),
