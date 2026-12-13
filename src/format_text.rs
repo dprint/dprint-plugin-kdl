@@ -74,6 +74,11 @@ fn build_indent(config: &Configuration) -> Cow<'static, str> {
 // In KDL specification, the optional version marker must appear at the very start
 // of the document (after an optional BOM): `/- kdl-version <1|2>`
 // https://kdl.dev/spec#compatibility
+//
+// The marker is a slashdashed node, so a comment or the `;` that ends the node can
+// follow the version. The spec's grammar doesn't make that a marker, but ignoring it
+// would format the file with `kdlVersion`, which can turn a v1 file into one that v1
+// parsers reject (ex. v2 removes the quotes of `key="value"`).
 fn detect_version_marker(text: &str) -> Result<Option<KdlVersion>, FormatError> {
   let input = text.strip_prefix('\u{FEFF}').unwrap_or(text);
   let Some(first_line) = input.lines().next() else {
@@ -91,7 +96,11 @@ fn detect_version_marker(text: &str) -> Result<Option<KdlVersion>, FormatError> 
   if rest.len() == rest_trimmed.len() {
     return Ok(None);
   }
-  match rest_trimmed.trim() {
+  // a version has no `;` or `/`, so the first one ends the node or starts a comment
+  let version_end = rest_trimmed.find([';', '/']).unwrap_or(rest_trimmed.len());
+  match rest_trimmed[..version_end].trim_end() {
+    // without a version it's a regular slashdashed node
+    "" => Ok(None),
     "1" => Ok(Some(KdlVersion::V1)),
     "2" => Ok(Some(KdlVersion::V2)),
     version => Err(FormatError::UnsupportedVersionMarker(version.to_string())),
@@ -116,7 +125,27 @@ mod test {
       Some(KdlVersion::V1)
     );
 
+    // a comment, or the `;` that ends the node, can follow the version
+    assert_eq!(
+      detect_version_marker("/- kdl-version 2 // comment\nnode").unwrap(),
+      Some(KdlVersion::V2)
+    );
+    assert_eq!(
+      detect_version_marker("/- kdl-version 1/* comment */").unwrap(),
+      Some(KdlVersion::V1)
+    );
+    assert_eq!(
+      detect_version_marker("/- kdl-version 2;").unwrap(),
+      Some(KdlVersion::V2)
+    );
+    assert_eq!(
+      detect_version_marker("/- kdl-version 1 ; // comment").unwrap(),
+      Some(KdlVersion::V1)
+    );
+
     // invalid or missing version markers (ignored as regular text)
+    assert_eq!(detect_version_marker("/- kdl-version // comment").unwrap(), None);
+    assert_eq!(detect_version_marker("/- kdl-version  ").unwrap(), None);
     assert_eq!(detect_version_marker("/- kdl-version1").unwrap(), None);
     assert_eq!(detect_version_marker("node 1").unwrap(), None);
     assert_eq!(detect_version_marker("// comment\n/- kdl-version 1").unwrap(), None);
@@ -133,6 +162,12 @@ mod test {
     assert_eq!(
       detect_version_marker("/- kdl-version foo").unwrap_err().to_string(),
       "Unsupported KDL version 'foo' in version marker. Supported versions are '1' and '2'."
+    );
+    assert_eq!(
+      detect_version_marker("/- kdl-version 3 // comment")
+        .unwrap_err()
+        .to_string(),
+      "Unsupported KDL version '3' in version marker. Supported versions are '1' and '2'."
     );
   }
 }
