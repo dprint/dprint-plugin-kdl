@@ -6,3 +6,11 @@ node   key="value"   flag=#true
 [expect]
 /- kdl-version 2
 node key=value flag=#true
+
+== version marker 2 followed by a comment overrides v1 config to v2 ==
+/- kdl-version 2 // the new syntax
+node   key="value"   flag=#true
+
+[expect]
+/- kdl-version 2 // the new syntax
+node key=value flag=#true

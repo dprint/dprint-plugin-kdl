@@ -81,6 +81,21 @@ fn should_fail_on_v1_syntax_when_formatting_as_v2() {
 }
 
 #[test]
+fn should_read_a_version_marker_after_a_byte_order_mark_when_formatting_again() {
+  // kdl-rs writes a line break after the byte order mark, before the marker
+  let v1_config = Configuration {
+    kdl_version: KdlVersion::V1,
+    ..default_config()
+  };
+  let file_path = PathBuf::from("./file.kdl");
+  let text = "\u{feff}/- kdl-version 2\nnode key=value\n";
+  let formatted = format_text(&file_path, text, &v1_config)
+    .unwrap()
+    .unwrap_or_else(|| text.to_string());
+  assert_eq!(format_text(&file_path, &formatted, &v1_config).unwrap(), None);
+}
+
+#[test]
 fn should_fail_on_unsupported_version_marker() {
   let err = format_text(
     &PathBuf::from("./file.kdl"),

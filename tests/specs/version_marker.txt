@@ -13,3 +13,37 @@ node   key="value"   flag=#true
 [expect]
 /- kdl-version 2
 node key=value flag=#true
+
+== version marker 1 followed by a comment overrides default v2 to v1 ==
+/- kdl-version 1 // the old syntax
+node   key="value"   flag=true
+
+[expect]
+/- kdl-version 1 // the old syntax
+node key="value" flag=true
+
+== version marker 1 ended with a semicolon overrides default v2 to v1 ==
+/- kdl-version 1;
+node   key="value"   flag=true
+
+[expect]
+/- kdl-version 1;
+node key="value" flag=true
+
+== version marker 1 followed by a block comment overrides default v2 to v1 ==
+/- kdl-version 1 /* comment */
+node   key="value"   flag=true
+
+[expect]
+/- kdl-version 1 /* comment */
+node key="value" flag=true
+
+== version marker 1 after blank lines overrides default v2 to v1 ==
+
+
+/- kdl-version 1
+node   key="value"   flag=true
+
+[expect]
+/- kdl-version 1
+node key="value" flag=true
