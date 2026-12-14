@@ -112,13 +112,13 @@ fn should_describe_parse_errors() {
   assert!(std::error::Error::source(&err).is_none());
 
   // the column counts characters, and the lines of a CRLF file are the same
-  let err = format_text(&file_path, "a \"é\" 1.\r\n", &default_config()).unwrap_err();
+  let err = format_text(&file_path, "a 1\r\nb \"é\" 1.\r\n", &default_config()).unwrap_err();
   assert_eq!(
     err.to_string(),
     concat!(
       "Failed to parse the file as KDL v2.\n",
       "Non-digit character found after the '.' of a float\n",
-      "  at line 1, column 7: not float"
+      "  at line 2, column 7: not float"
     )
   );
 
@@ -150,6 +150,61 @@ fn should_describe_parse_errors() {
     )
   );
   assert!(std::error::Error::source(&err).is_none());
+
+  // the lines of the help after the first one line up with it
+  let err = format_text(&file_path, "a 1\nb r#\"x\n", &v1_config).unwrap_err();
+  assert_eq!(
+    err.to_string(),
+    concat!(
+      "Failed to parse the file as KDL v1.\n",
+      "Expected a valid node entry.\n",
+      "  at line 2, column 3: plain identifiers can't be used here\n",
+      "  help: If this was supposed to be a string, wrap it in quotes.\n",
+      "        If this was supposed to be a new node, terminate the previous node with `;` or a newline."
+    )
+  );
+}
+
+#[test]
+fn should_describe_where_invalid_property_values_are() {
+  // kdl-rs's span for these is from the start of the file to where the problem is
+  let file_path = PathBuf::from("./file.kdl");
+  for (text, problem) in [
+    (
+      "a {\n  c 1\n  b x=\n}\n",
+      "Expected property value\n  at line 3, column 7: not property value",
+    ),
+    (
+      "a {\n  c 1\n  b x=1.\n}\n",
+      "Non-digit character found after the '.' of a float\n  at line 3, column 9: not property value",
+    ),
+    (
+      "a 1\nb 2\nb y=#nope\n",
+      concat!(
+        "Expected property value\n  at line 3, column 6: not property value\n",
+        "  help: Available keywords in KDL are '#true', '#false', '#null', '#nan', '#inf', and '#-inf'; they are case-sensitive."
+      ),
+    ),
+  ] {
+    let err = format_text(&file_path, text, &default_config()).unwrap_err();
+    assert_eq!(
+      err.to_string(),
+      format!("Failed to parse the file as KDL v2.\n{problem}"),
+      "{text:?}"
+    );
+  }
+}
+
+#[test]
+fn should_describe_up_to_20_parse_errors() {
+  // a v1 file parsed as v2 has a problem for every `true`
+  let text = "simplified_ui true\n".repeat(25);
+  let err = format_text(&PathBuf::from("./file.kdl"), &text, &default_config()).unwrap_err();
+  let message = err.to_string();
+  assert_eq!(message.matches("\nExpected identifier string\n").count(), 20);
+  let diagnostics = text.parse::<kdl::KdlDocument>().unwrap_err().diagnostics;
+  let expected_end = format!("\nDiagnostics not shown: {}.", diagnostics.len() - 20);
+  assert!(message.ends_with(&expected_end), "{message}");
 }
 
 #[test]

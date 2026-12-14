@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-use std::fmt::Write;
 use std::path::Path;
 
 use dprint_core::configuration::resolve_new_line_kind;
@@ -17,10 +16,10 @@ pub enum FormatError {
   // the parse errors aren't sources, since dprint adds the message of each source
   // to the error's own, which already describes them
   /// The text could not be parsed as KDL v2.
-  #[error("{}", describe_kdl_error(.0))]
+  #[error("{}", ParseErrorMessage::V2(.0))]
   Kdl(kdl::KdlError),
   /// The text could not be parsed as KDL v1.
-  #[error("{}", describe_kdl_v1_error(.0))]
+  #[error("{}", ParseErrorMessage::V1(.0))]
   KdlV1(kdl_v1::KdlError),
 }
 
@@ -122,75 +121,149 @@ fn detect_version_marker(text: &str) -> Result<Option<KdlVersion>, FormatError> 
   }
 }
 
-/// Describes each problem kdl-rs found and where, since the error's own message
-/// is only "Failed to parse KDL document".
-fn describe_kdl_error(err: &kdl::KdlError) -> String {
-  let mut message = String::from("Failed to parse the file as KDL v2.");
-  for diagnostic in &err.diagnostics {
-    // the same message as the diagnostic's `Display`
-    let problem = diagnostic.message.as_deref().unwrap_or("Unexpected error");
-    write_problem(
-      &mut message,
-      &err.input,
-      diagnostic.span.offset(),
-      &problem,
-      diagnostic.label.as_deref(),
-      diagnostic.help.as_deref(),
-    );
-  }
-  message
+/// The most problems a parse error shows, which is how many diagnostics Biome's
+/// CLI shows. A v1 file parsed as v2 can have one for every value.
+const MAX_PROBLEMS: usize = 20;
+
+/// The message of a parse error, which says what's wrong and where, since the
+/// errors' own messages don't say where (and kdl-rs's only says "Failed to parse
+/// KDL document").
+enum ParseErrorMessage<'a> {
+  V1(&'a kdl_v1::KdlError),
+  V2(&'a kdl::KdlError),
 }
 
-/// Describes the problem kdl-rs 4.x found and where, since the error's own
-/// message doesn't say where it is.
-fn describe_kdl_v1_error(err: &kdl_v1::KdlError) -> String {
-  let mut message = String::from("Failed to parse the file as KDL v1.");
-  write_problem(
-    &mut message,
-    &err.input,
-    err.span.offset(),
-    &err.kind,
-    err.label,
-    err.help,
-  );
-  message
+impl std::fmt::Display for ParseErrorMessage<'_> {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    match self {
+      ParseErrorMessage::V1(err) => {
+        f.write_str("Failed to parse the file as KDL v1.")?;
+        let position = LineStarts::new(&err.input).position(&err.input, err.span.offset());
+        write_problem(f, position, &err.kind, err.label, err.help)
+      }
+      ParseErrorMessage::V2(err) => {
+        f.write_str("Failed to parse the file as KDL v2.")?;
+        let line_starts = LineStarts::new(&err.input);
+        for diagnostic in err.diagnostics.iter().take(MAX_PROBLEMS) {
+          let offset = problem_offset(&err.input, diagnostic.span.offset(), diagnostic.span.len());
+          // the same message as the diagnostic's `Display`
+          let problem = diagnostic.message.as_deref().unwrap_or("Unexpected error");
+          write_problem(
+            f,
+            line_starts.position(&err.input, offset),
+            &problem,
+            diagnostic.label.as_deref(),
+            diagnostic.help.as_deref(),
+          )?;
+        }
+        let not_shown = err.diagnostics.len().saturating_sub(MAX_PROBLEMS);
+        if not_shown > 0 {
+          write!(f, "\nDiagnostics not shown: {not_shown}.")?;
+        }
+        Ok(())
+      }
+    }
+  }
+}
+
+/// Gets where the problem of a kdl-rs diagnostic is. kdl-rs can't narrow down
+/// some problems, like an invalid property value, so their span is from the start
+/// of the file to where the problem is.
+fn problem_offset(text: &str, span_start: usize, span_len: usize) -> usize {
+  let span_end = span_start.saturating_add(span_len);
+  let is_up_to_problem = span_start == 0
+    && text
+      .get(..span_end)
+      .is_some_and(|spanned| spanned.trim_end_matches(['\n', '\r']).contains(['\n', '\r']));
+  if is_up_to_problem { span_end } else { span_start }
 }
 
 /// Writes a line with the problem, then where it is in the text and how to fix it.
 fn write_problem(
-  message: &mut String,
-  text: &str,
-  offset: usize,
+  f: &mut std::fmt::Formatter<'_>,
+  (line, column): (usize, usize),
   problem: &dyn std::fmt::Display,
   label: Option<&str>,
   help: Option<&str>,
-) {
-  let (line, column) = line_and_column(text, offset);
-  write!(message, "\n{problem}\n  at line {line}, column {column}").unwrap();
+) -> std::fmt::Result {
+  write!(f, "\n{problem}\n  at line {line}, column {column}")?;
   if let Some(label) = label {
-    write!(message, ": {label}").unwrap();
+    write!(f, ": {label}")?;
   }
   if let Some(help) = help {
-    write!(message, "\n  help: {help}").unwrap();
+    f.write_str("\n  help: ")?;
+    // the lines after the first one line up with it
+    for (index, help_line) in help.split('\n').enumerate() {
+      if index > 0 {
+        f.write_str("\n        ")?;
+      }
+      f.write_str(help_line)?;
+    }
   }
+  Ok(())
 }
 
-/// Gets the one-based line and column of a byte offset in the text.
-fn line_and_column(text: &str, offset: usize) -> (usize, usize) {
-  let mut offset = offset.min(text.len());
-  while !text.is_char_boundary(offset) {
-    offset -= 1;
+/// Where each line of a text starts, to find the positions of offsets in it
+/// without going over the text again for each one.
+struct LineStarts(Vec<usize>);
+
+impl LineStarts {
+  /// Finds the lines, which end at a `\n`, a `\r\n`, or a `\r`, like in KDL.
+  fn new(text: &str) -> Self {
+    let bytes = text.as_bytes();
+    let line_starts = text
+      .match_indices(['\n', '\r'])
+      .filter(|(index, _)| !(bytes[*index] == b'\r' && bytes.get(index + 1) == Some(&b'\n')))
+      .map(|(index, _)| index + 1);
+    Self(std::iter::once(0).chain(line_starts).collect())
   }
-  let text_before = &text[..offset];
-  let line_start = text_before.rfind('\n').map(|index| index + 1).unwrap_or(0);
-  let line = text_before.matches('\n').count() + 1;
-  let column = text_before[line_start..].chars().count() + 1;
-  (line, column)
+
+  /// Gets the one-based line and column of a byte offset in the text, where the
+  /// column counts characters.
+  fn position(&self, text: &str, offset: usize) -> (usize, usize) {
+    let mut offset = offset.min(text.len());
+    while !text.is_char_boundary(offset) {
+      offset -= 1;
+    }
+    // the first line starts at 0, so this is at least 1
+    let line = self.0.partition_point(|line_start| *line_start <= offset);
+    let column = text[self.0[line - 1]..offset].chars().count() + 1;
+    (line, column)
+  }
 }
 
 #[cfg(test)]
 mod test {
   use super::*;
+
+  #[test]
+  fn gets_positions() {
+    let position = |text: &str, offset: usize| LineStarts::new(text).position(text, offset);
+    assert_eq!(position("ab\ncd", 0), (1, 1));
+    assert_eq!(position("ab\ncd", 3), (2, 1));
+    // the column counts characters
+    assert_eq!(position("é\néa", 5), (2, 2));
+    // an offset inside a character is the character's
+    assert_eq!(position("aé", 2), (1, 2));
+    // an offset past the end is the end
+    assert_eq!(position("ab\ncd", 99), (2, 3));
+    // a lone `\r` ends a line, and so does a `\r\n`, once
+    assert_eq!(position("a\rb", 2), (2, 1));
+    assert_eq!(position("a\r\nb", 3), (2, 1));
+    assert_eq!(position("a\r\nb\nc", 5), (3, 1));
+  }
+
+  #[test]
+  fn gets_problem_offsets() {
+    let text = "a {\n  b x=\n}\n";
+    // a span from the start of the file to a later line is up to the problem
+    assert_eq!(problem_offset(text, 0, 10), 10);
+    // other spans start at the problem
+    assert_eq!(problem_offset(text, 0, 3), 0);
+    assert_eq!(problem_offset(text, 6, 4), 6);
+    // including one that ends after a line break
+    assert_eq!(problem_offset("1.\nb", 0, 3), 0);
+  }
 
   #[test]
   fn detects_version_marker() {
