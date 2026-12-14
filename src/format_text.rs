@@ -79,9 +79,13 @@ fn build_indent(config: &Configuration) -> Cow<'static, str> {
 // follow the version. The spec's grammar doesn't make that a marker, but ignoring it
 // would format the file with `kdlVersion`, which can turn a v1 file into one that v1
 // parsers reject (ex. v2 removes the quotes of `key="value"`).
+//
+// For the same reason, blank lines can come before the marker. Formatting removes
+// them, so the marker would only count from the next format on, after the file was
+// formatted with `kdlVersion`.
 fn detect_version_marker(text: &str) -> Result<Option<KdlVersion>, FormatError> {
   let input = text.strip_prefix('\u{FEFF}').unwrap_or(text);
-  let Some(first_line) = input.lines().next() else {
+  let Some(first_line) = input.lines().find(|line| !line.trim().is_empty()) else {
     return Ok(None);
   };
   let trimmed = first_line.trim_start();
@@ -95,6 +99,13 @@ fn detect_version_marker(text: &str) -> Result<Option<KdlVersion>, FormatError> 
   let rest_trimmed = rest.trim_start();
   if rest.len() == rest_trimmed.len() {
     return Ok(None);
+  }
+  // a comment before the version could hide it, so it's an error like a version that
+  // isn't supported
+  if rest_trimmed.starts_with("/*") {
+    return Err(FormatError::UnsupportedVersionMarker(
+      rest_trimmed.trim_end().to_string(),
+    ));
   }
   // a version has no `;` or `/`, so the first one ends the node or starts a comment
   let version_end = rest_trimmed.find([';', '/']).unwrap_or(rest_trimmed.len());
@@ -124,6 +135,15 @@ mod test {
       detect_version_marker("\u{FEFF}/- kdl-version 1\n").unwrap(),
       Some(KdlVersion::V1)
     );
+    // formatting removes the blank lines before it
+    assert_eq!(
+      detect_version_marker("\n/- kdl-version 1").unwrap(),
+      Some(KdlVersion::V1)
+    );
+    assert_eq!(
+      detect_version_marker("  \n\t\n/- kdl-version 2\nnode").unwrap(),
+      Some(KdlVersion::V2)
+    );
 
     // a comment, or the `;` that ends the node, can follow the version
     assert_eq!(
@@ -149,7 +169,7 @@ mod test {
     assert_eq!(detect_version_marker("/- kdl-version1").unwrap(), None);
     assert_eq!(detect_version_marker("node 1").unwrap(), None);
     assert_eq!(detect_version_marker("// comment\n/- kdl-version 1").unwrap(), None);
-    assert_eq!(detect_version_marker("\n/- kdl-version 1").unwrap(), None);
+    assert_eq!(detect_version_marker("\n\n").unwrap(), None);
     assert_eq!(detect_version_marker("// regular comment").unwrap(), None);
     assert_eq!(detect_version_marker("/* regular block comment */").unwrap(), None);
     assert_eq!(detect_version_marker("/- other_node 1 2").unwrap(), None);
@@ -168,6 +188,13 @@ mod test {
         .unwrap_err()
         .to_string(),
       "Unsupported KDL version '3' in version marker. Supported versions are '1' and '2'."
+    );
+    // a comment before the version could hide it
+    assert_eq!(
+      detect_version_marker("/- kdl-version /* comment */ 1")
+        .unwrap_err()
+        .to_string(),
+      "Unsupported KDL version '/* comment */ 1' in version marker. Supported versions are '1' and '2'."
     );
   }
 }

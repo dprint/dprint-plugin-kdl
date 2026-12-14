@@ -30,10 +30,20 @@ node   key="value"   flag=true
 /- kdl-version 1;
 node key="value" flag=true
 
-== version marker 2 followed by a block comment ==
-/- kdl-version 2 /* comment */
-node   key="value"   flag=#true
+== version marker 1 followed by a block comment overrides default v2 to v1 ==
+/- kdl-version 1 /* comment */
+node   key="value"   flag=true
 
 [expect]
-/- kdl-version 2 /* comment */
-node key=value flag=#true
+/- kdl-version 1 /* comment */
+node key="value" flag=true
+
+== version marker 1 after blank lines overrides default v2 to v1 ==
+
+
+/- kdl-version 1
+node   key="value"   flag=true
+
+[expect]
+/- kdl-version 1
+node key="value" flag=true
