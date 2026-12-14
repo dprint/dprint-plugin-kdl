@@ -145,7 +145,7 @@ impl std::fmt::Display for ParseErrorMessage<'_> {
         f.write_str("Failed to parse the file as KDL v2.")?;
         let line_starts = LineStarts::new(&err.input);
         for diagnostic in err.diagnostics.iter().take(MAX_PROBLEMS) {
-          let offset = problem_offset(&err.input, diagnostic.span.offset(), diagnostic.span.len());
+          let offset = problem_offset(diagnostic);
           // the same message as the diagnostic's `Display`
           let problem = diagnostic.message.as_deref().unwrap_or("Unexpected error");
           write_problem(
@@ -166,16 +166,24 @@ impl std::fmt::Display for ParseErrorMessage<'_> {
   }
 }
 
-/// Gets where the problem of a kdl-rs diagnostic is. kdl-rs can't narrow down
-/// some problems, like an invalid property value, so their span is from the start
-/// of the file to where the problem is.
-fn problem_offset(text: &str, span_start: usize, span_len: usize) -> usize {
-  let span_end = span_start.saturating_add(span_len);
-  let is_up_to_problem = span_start == 0
-    && text
-      .get(..span_end)
-      .is_some_and(|spanned| spanned.trim_end_matches(['\n', '\r']).contains(['\n', '\r']));
-  if is_up_to_problem { span_end } else { span_start }
+/// The labels of the problems kdl-rs only recovers from at the end of the file,
+/// so their span is from the start of the file to where the problem is.
+const LABELS_OF_PROBLEMS_SPANNED_FROM_START: [&str; 2] = ["not property value", "not closing of multi-line comment"];
+
+/// Gets where the problem of a kdl-rs diagnostic is: where its span starts, or
+/// where it ends for one of [`LABELS_OF_PROBLEMS_SPANNED_FROM_START`].
+fn problem_offset(diagnostic: &kdl::KdlDiagnostic) -> usize {
+  let span_start = diagnostic.span.offset();
+  let is_spanned_from_start = span_start == 0
+    && diagnostic
+      .label
+      .as_deref()
+      .is_some_and(|label| LABELS_OF_PROBLEMS_SPANNED_FROM_START.contains(&label));
+  if is_spanned_from_start {
+    span_start + diagnostic.span.len()
+  } else {
+    span_start
+  }
 }
 
 /// Writes a line with the problem, then where it is in the text and how to fix it.
@@ -208,13 +216,11 @@ fn write_problem(
 struct LineStarts(Vec<usize>);
 
 impl LineStarts {
-  /// Finds the lines, which end at a `\n`, a `\r\n`, or a `\r`, like in KDL.
+  /// Finds the lines of the text kdl-rs parsed, which end at the line breaks an
+  /// editor shows: a `\n` or a `\r`. The file's `\r\n`s are already `\n`s, so a
+  /// `\r` is a line break on its own, even before a `\n`.
   fn new(text: &str) -> Self {
-    let bytes = text.as_bytes();
-    let line_starts = text
-      .match_indices(['\n', '\r'])
-      .filter(|(index, _)| !(bytes[*index] == b'\r' && bytes.get(index + 1) == Some(&b'\n')))
-      .map(|(index, _)| index + 1);
+    let line_starts = text.match_indices(['\n', '\r']).map(|(index, _)| index + 1);
     Self(std::iter::once(0).chain(line_starts).collect())
   }
 
@@ -247,22 +253,37 @@ mod test {
     assert_eq!(position("aé", 2), (1, 2));
     // an offset past the end is the end
     assert_eq!(position("ab\ncd", 99), (2, 3));
-    // a lone `\r` ends a line, and so does a `\r\n`, once
+    // a `\r` ends a line, even before a `\n`, since the `\r\n`s of the file are
+    // `\n`s by then (a `\r\r\n` is `\r\n`)
     assert_eq!(position("a\rb", 2), (2, 1));
-    assert_eq!(position("a\r\nb", 3), (2, 1));
-    assert_eq!(position("a\r\nb\nc", 5), (3, 1));
+    assert_eq!(position("a\r\nb", 3), (3, 1));
   }
 
   #[test]
   fn gets_problem_offsets() {
-    let text = "a {\n  b x=\n}\n";
-    // a span from the start of the file to a later line is up to the problem
-    assert_eq!(problem_offset(text, 0, 10), 10);
-    // other spans start at the problem
-    assert_eq!(problem_offset(text, 0, 3), 0);
-    assert_eq!(problem_offset(text, 6, 4), 6);
-    // including one that ends after a line break
-    assert_eq!(problem_offset("1.\nb", 0, 3), 0);
+    let offset = |text: &str| problem_offset(&text.parse::<kdl::KdlDocument>().unwrap_err().diagnostics[0]);
+    // the span of these is from the start of the file to the problem
+    assert_eq!(offset("a 1\nb x=\n"), 8);
+    assert_eq!(offset("node key=(type)\n"), 15);
+    assert_eq!(offset("a 1\n/* x\n"), 9);
+    // the others start at the problem
+    assert_eq!(offset("a 1\nb x=(t\n"), 9);
+    assert_eq!(offset("\"\"\"\nfoo\n"), 0);
+    assert_eq!(offset("a 1\nb 1.\n"), 6);
+  }
+
+  #[test]
+  fn finds_problems_spanned_from_start_by_their_labels() {
+    // when kdl-rs changes these labels, so must the plugin
+    for (text, label) in [
+      ("a 1\nb x=\n", "not property value"),
+      ("a 1\n/* x\n", "not closing of multi-line comment"),
+    ] {
+      let err = text.parse::<kdl::KdlDocument>().unwrap_err();
+      assert_eq!(err.diagnostics[0].label.as_deref(), Some(label), "{text:?}");
+      assert_eq!(err.diagnostics[0].span.offset(), 0, "{text:?}");
+      assert!(LABELS_OF_PROBLEMS_SPANNED_FROM_START.contains(&label));
+    }
   }
 
   #[test]
